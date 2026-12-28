@@ -10,12 +10,13 @@ use ratatui::crossterm::event::{
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, List, ListItem, ListState, Paragraph};
+use ratatui::widgets::{Block, BorderType, List, ListItem, ListState, Paragraph, Wrap};
 
 use crate::jj::{self, DiffSpec, Scope, Status};
 use crate::tree::{NodeKind, ROOT, Tree};
+use crate::wrap::Diff;
 
-pub type DiffResult = Result<Vec<Line<'static>>, String>;
+pub type DiffResult = Result<Diff, String>;
 
 /// A request for the diff worker. `generation` changes on refresh so that
 /// results computed before it are discarded.
@@ -47,6 +48,9 @@ pub struct App {
     cache: HashMap<DiffKey, DiffResult>,
     requested: Option<DiffKey>,
     requests: Sender<DiffKey>,
+    /// Whether long lines wrap in the preview.
+    wrap: bool,
+    /// The first visible screen row, so it depends on `wrap`.
     preview_scroll: usize,
     preview_hscroll: u16,
     preview_max_scroll: usize,
@@ -108,6 +112,7 @@ impl App {
             cache: HashMap::new(),
             requested: None,
             requests,
+            wrap: true,
             preview_scroll: 0,
             preview_hscroll: 0,
             preview_max_scroll: 0,
@@ -251,7 +256,22 @@ impl App {
     }
 
     fn scroll_preview_horizontal(&mut self, delta: i16) {
-        self.preview_hscroll = self.preview_hscroll.saturating_add_signed(delta);
+        // Wrapped lines have nothing to scroll to.
+        if !self.wrap {
+            self.preview_hscroll = self.preview_hscroll.saturating_add_signed(delta);
+        }
+    }
+
+    /// Turns wrapping on or off, keeping the topmost line in place.
+    fn toggle_wrap(&mut self) {
+        let height = self.preview_height();
+        if let Some(Ok(diff)) = self.cache.get(&self.current_key()) {
+            let line = diff.line_at(self.preview_scroll, self.wrap);
+            self.preview_scroll = diff.row_of(line, !self.wrap);
+            self.preview_max_scroll = diff.row_count(!self.wrap).saturating_sub(height);
+        }
+        self.wrap = !self.wrap;
+        self.preview_hscroll = 0;
     }
 
     // --- Input ------------------------------------------------------------
@@ -305,6 +325,7 @@ impl App {
                 };
             }
             KeyCode::Char('r') if !ctrl => self.refresh(),
+            KeyCode::Char('w') if !ctrl => self.toggle_wrap(),
             _ => match self.focus {
                 Focus::Tree => self.on_tree_key(key.code, ctrl, count),
                 Focus::Preview => self.on_preview_key(key.code, ctrl, count),
@@ -547,16 +568,17 @@ impl App {
 
         let key = self.current_key();
         let (lines, position) = match self.cache.get(&key) {
-            Some(Ok(lines)) if lines.is_empty() => {
+            Some(Ok(diff)) if diff.line_count() == 0 => {
                 self.preview_max_scroll = 0;
                 (vec![Line::raw("(no diff output)").dark_gray()], None)
             }
-            Some(Ok(lines)) => {
-                self.preview_max_scroll = lines.len().saturating_sub(height);
+            Some(Ok(diff)) => {
+                self.preview_max_scroll = diff.row_count(self.wrap).saturating_sub(height);
                 self.preview_scroll = self.preview_scroll.min(self.preview_max_scroll);
-                let end = (self.preview_scroll + height).min(lines.len());
-                let position = format!(" {}/{} ", self.preview_scroll + 1, lines.len());
-                (lines[self.preview_scroll..end].to_vec(), Some(position))
+                let line = diff.line_at(self.preview_scroll, self.wrap);
+                let position = format!(" {}/{} ", line + 1, diff.line_count());
+                let lines = diff.visible(self.preview_scroll, height, self.wrap);
+                (lines, Some(position))
             }
             Some(Err(err)) => {
                 self.preview_max_scroll = 0;
@@ -569,22 +591,26 @@ impl App {
             }
             None => (vec![Line::raw("Loading…").dark_gray()], None),
         };
+        let is_message = position.is_none();
         let block = match position {
             Some(position) => block.title(Line::raw(position).right_aligned()),
             None => block,
         };
-        frame.render_widget(
-            Paragraph::new(lines)
-                .block(block)
-                .scroll((0, self.preview_hscroll)),
-            area,
-        );
+        let mut paragraph = Paragraph::new(lines)
+            .block(block)
+            .scroll((0, self.preview_hscroll));
+        // Diff lines are already wrapped.
+        if is_message && self.wrap {
+            paragraph = paragraph.wrap(Wrap { trim: false });
+        }
+        frame.render_widget(paragraph, area);
     }
 
     fn render_footer(&self, frame: &mut Frame, area: Rect) {
         let line = if let Some(err) = &self.error {
             Line::raw(err.clone()).red()
         } else {
+            let wrap = if self.wrap { "unwrap" } else { "wrap" };
             let hints: &[(&str, &str)] = match self.focus {
                 Focus::Tree => &[
                     ("j/k", "move"),
@@ -593,13 +619,24 @@ impl App {
                     ("gg/G", "top/bottom"),
                     ("^d/^u", "half page"),
                     ("^e/^y", "scroll diff"),
+                    ("w", wrap),
                     ("tab", "focus diff"),
+                    ("r", "refresh"),
+                    ("q", "quit"),
+                ],
+                Focus::Preview if self.wrap => &[
+                    ("j/k", "scroll"),
+                    ("w", wrap),
+                    ("gg/G", "top/bottom"),
+                    ("^d/^u", "half page"),
+                    ("tab/esc", "focus tree"),
                     ("r", "refresh"),
                     ("q", "quit"),
                 ],
                 Focus::Preview => &[
                     ("j/k", "scroll"),
                     ("h/l", "scroll sideways"),
+                    ("w", wrap),
                     ("gg/G", "top/bottom"),
                     ("^d/^u", "half page"),
                     ("tab/esc", "focus tree"),

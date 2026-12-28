@@ -39,12 +39,13 @@ The keys are vim-style, and the footer lists the most common ones. You can also 
 | Key | Action |
 | --- | --- |
 | `j` `k` / arrows | Move in the tree, scroll in the diff |
-| `h` `l` | Collapse or expand a directory, scroll the diff sideways |
+| `h` `l` | Collapse or expand a directory, scroll an unwrapped diff sideways |
 | `Enter` / `Space` | Toggle a directory, open a file's diff |
 | `Tab` | Switch between tree and diff |
 | `za` `zR` `zM` | Toggle a fold, open all, close all |
 | `gg` `G` | Jump to top or bottom |
 | `Ctrl-d` `Ctrl-u` | Move half a page |
+| `w` | Turn wrapping of long diff lines off or on |
 | `r` | Refresh |
 | `q` | Quit |
 

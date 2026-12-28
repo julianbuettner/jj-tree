@@ -633,6 +633,7 @@ dependencies = [
  "anyhow",
  "clap",
  "ratatui",
+ "unicode-segmentation",
 ]
 
 [[package]]

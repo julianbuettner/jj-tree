@@ -1,6 +1,7 @@
 mod app;
 mod jj;
 mod tree;
+mod wrap;
 
 use std::io::stdout;
 use std::process::ExitCode;
@@ -14,6 +15,7 @@ use ratatui::crossterm::execute;
 
 use crate::app::{App, DiffKey, DiffResult};
 use crate::jj::DiffSpec;
+use crate::wrap::Diff;
 
 /// Browse the diff of a jj change as a file tree.
 ///
@@ -87,7 +89,7 @@ fn try_main(args: Args) -> Result<()> {
                 key = newer;
             }
             let result = jj::diff(&spec, &key.scope, key.width)
-                .map(app::to_lines)
+                .map(|bytes| Diff::new(app::to_lines(bytes), key.width))
                 .map_err(|err| format!("{err:#}"));
             if worker_tx.send(Msg::Diff(key, result)).is_err() {
                 break;
