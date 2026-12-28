@@ -10,7 +10,7 @@ A terminal UI for browsing the changes of a [Jujutsu (jj)](https://github.com/jj
 
 ## Install
 
-You need [`jj`](https://jj-vcs.github.io/jj/latest/install-and-setup/) on your `PATH` (tested with jj 0.45) and Rust 1.85 or newer.
+You need [`jj`](https://jj-vcs.github.io/jj/latest/install-and-setup/) on your `PATH` (tested with jj 0.45) and Rust 1.88 or newer.
 
 ```sh
 cargo install --locked --git https://github.com/julianbuettner/jj-tree
